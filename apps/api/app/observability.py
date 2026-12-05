@@ -72,6 +72,9 @@ def configure_logging(*, level: int = logging.INFO) -> None:
     elif root_logger.level > level:
         root_logger.setLevel(level)
 
+    # The Azure SDK logs every request/response (headers included) at INFO; keep it at WARNING.
+    logging.getLogger("azure").setLevel(logging.WARNING)
+
 
 def get_correlation_id() -> str | None:
     return _correlation_id.get()

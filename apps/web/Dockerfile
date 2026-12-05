@@ -4,7 +4,8 @@ FROM node:24-bookworm-slim AS deps
 
 WORKDIR /workspace/apps/web
 
-COPY package.json package-lock.json ./
+# Build context is the repository root: docker build -f apps/web/Dockerfile .
+COPY apps/web/package.json apps/web/package-lock.json ./
 RUN npm ci
 
 FROM node:24-bookworm-slim AS builder
@@ -16,8 +17,8 @@ ENV NODE_ENV=production \
     NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}
 
 COPY --from=deps /workspace/apps/web/node_modules ./node_modules
-COPY . .
-COPY --from=shared . /workspace/packages/shared
+COPY apps/web ./
+COPY packages/shared /workspace/packages/shared
 
 RUN npm run build \
     && cp -r .next/static .next/standalone/apps/web/.next/ \

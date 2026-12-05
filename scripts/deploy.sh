@@ -61,6 +61,10 @@ fi
 build() { # name dockerfile [build-args...]
   local name="$1" file="$2"; shift 2
   local args=(); for a in "$@"; do args+=(--build-arg "$a"); done
+  # A clean tree has a stable tag (the git SHA): reuse the image if the registry already has it.
+  if [[ "$TAG" != *-* ]] && az acr repository show --name "$PLATFORM_ACR" --image "$name:$TAG" >/dev/null 2>&1; then
+    echo "Image $name:$TAG already in $PLATFORM_ACR; skipping build" >&2; return 0
+  fi
   echo "Building $PLATFORM_ACR.azurecr.io/$name:$TAG" >&2
   # --no-logs: streaming the Next.js build log crashes az on Windows consoles (cp1252); poll the run instead.
   local run status

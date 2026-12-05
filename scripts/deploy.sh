@@ -98,8 +98,13 @@ app_secret() { az containerapp secret list --name "$API_APP" --resource-group "$
 job_secret() { az containerapp job secret list --name "$SEED_JOB" --resource-group "$RG" --show-values \
   --query "[?name=='$1'].value | [0]" -o tsv 2>/dev/null | tr -d '\r' || true; }
 gen_pw() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 20; }
+# Secrets are generated only when the app does not exist yet. If the app exists but a secret cannot be read
+# (transient az error), stop instead of silently generating a new one (a new JWT secret logs everyone out).
+APP_EXISTS="$(az containerapp show --name "$API_APP" --resource-group "$RG" --query name -o tsv 2>/dev/null | tr -d '\r' || true)"
 keep_or_gen() { # existing-value generator-function
-  if [ -n "$1" ] && [ "$1" != "None" ]; then printf '%s' "$1"; else "$2"; fi
+  if [ -n "$1" ] && [ "$1" != "None" ]; then printf '%s' "$1"; return 0; fi
+  if [ -n "$APP_EXISTS" ]; then echo "$API_APP exists but a secret could not be read; refusing to regenerate it. Retry." >&2; exit 1; fi
+  "$2"
 }
 gen_hex() { openssl rand -hex 32; }
 JWT_SECRET="$(keep_or_gen "$(app_secret jwt-secret)" gen_hex)"

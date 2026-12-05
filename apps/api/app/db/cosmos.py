@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 from azure.core.exceptions import AzureError
 from azure.cosmos import CosmosClient, PartitionKey
 from azure.cosmos.exceptions import CosmosResourceNotFoundError
+from azure.identity import DefaultAzureCredential
 
 from app.config import Settings
 from app.db.base import JobFilters, JobSummaryCounts
@@ -38,11 +39,21 @@ class CosmosService:
     settings: Settings
 
     def __post_init__(self) -> None:
-        self._connection_string = self._normalized_connection_string()
-        self._client = CosmosClient.from_connection_string(
-            self._connection_string,
-            connection_verify=self._should_verify_connection(),
-        )
+        self._use_entra = bool(getattr(self.settings, "cosmos_endpoint", ""))
+        if self._use_entra:
+            # Entra ID (managed identity) against a real account: the database and
+            # containers are provisioned by infra (data-plane RBAC cannot create them).
+            self._connection_string = ""
+            self._client = CosmosClient(
+                self.settings.cosmos_endpoint,
+                credential=DefaultAzureCredential(exclude_interactive_browser_credential=True),
+            )
+        else:
+            self._connection_string = self._normalized_connection_string()
+            self._client = CosmosClient.from_connection_string(
+                self._connection_string,
+                connection_verify=self._should_verify_connection(),
+            )
         self._database = self._client.get_database_client(DATABASE_NAME)
         self._processes = self._database.get_container_client(PROCESSES_CONTAINER)
         self._jobs = self._database.get_container_client(JOBS_CONTAINER)
@@ -77,6 +88,8 @@ class CosmosService:
         return ";".join(f"{key}={value}" for key, value in parts.items()) + ";"
 
     def ensure_schema(self) -> None:
+        if self._use_entra:
+            return
         self._database = self._client.create_database_if_not_exists(id=DATABASE_NAME)
         self._processes = self._database.create_container_if_not_exists(
             id=PROCESSES_CONTAINER,

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.config import get_settings
 from app.cu.client import CuClient, UnknownAnalyzerError
 from app.models import Analyzer, AnalyzerKind, AnalyzerRef
 
@@ -61,6 +62,9 @@ APP_OWNED_ANALYZER_PREFIX = "idp_"
 def list_available_analyzers(cu_client: CuClient) -> list[Analyzer]:
     live_analyzers = cu_client.list_analyzers()
     custom_analyzers: list[Analyzer] = []
+    # On a Content Understanding account shared with other apps, only list the
+    # custom analyzers that belong to this app.
+    analyzer_prefix = get_settings().cu_analyzer_prefix
 
     for analyzer in live_analyzers:
         if (
@@ -69,6 +73,8 @@ def list_available_analyzers(cu_client: CuClient) -> list[Analyzer]:
         ):
             continue
         if analyzer.analyzer_id.startswith("prebuilt-"):
+            continue
+        if analyzer_prefix and not analyzer.analyzer_id.startswith(analyzer_prefix):
             continue
         if analyzer.analyzer_id in CURATED_PREBUILT_ANALYZER_IDS:
             continue

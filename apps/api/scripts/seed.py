@@ -45,7 +45,11 @@ def resolve_repo_root() -> Path:
 
 
 REPO_ROOT = resolve_repo_root()
-SAMPLES_ROOT = REPO_ROOT / "samples"
+# Custom analyzer IDs are prefixed (e.g. "clidp_") so they cannot collide with other
+# apps' analyzers on a shared Content Understanding account. Must match the API's
+# CU_ANALYZER_PREFIX and the prefix used by train_custom_analyzers.py.
+ANALYZER_PREFIX = os.environ.get("CU_ANALYZER_PREFIX", "")
+SAMPLES_ROOT = Path(os.environ.get("CL_IDP_SAMPLES_DIR") or (REPO_ROOT / "samples"))
 DEFAULT_API_BASE_URL = os.environ.get("CL_IDP_API_BASE_URL", "http://127.0.0.1:8000")
 PROCESS_READY_TIMEOUT_SECONDS = 10 * 60
 JOB_READY_TIMEOUT_SECONDS = 10 * 60
@@ -106,7 +110,7 @@ SCENARIOS: tuple[ProcessScenario, ...] = (
     ProcessScenario(
         name="Canada Life Group Benefits Administration",
         description="Canada Life group benefits application intake routed only to the trained group benefits analyzer.",
-        allowed_analyzer_ids=("group_benefits_application",),
+        allowed_analyzer_ids=(f"{ANALYZER_PREFIX}group_benefits_application",),
         confidence_threshold=0.9,
         owner_email="group-benefits-owner@example.com",
         sample_dirs=(SAMPLES_ROOT / "group-benefits",),
@@ -117,7 +121,10 @@ SCENARIOS: tuple[ProcessScenario, ...] = (
             "Canada Life GLP-1 drug prior authorization intake, also accepting vendor invoices "
             "for related billing, routed to the trained drug prior authorization and invoice analyzers."
         ),
-        allowed_analyzer_ids=("drug_prior_auth_glp1", "canada_life_invoice"),
+        allowed_analyzer_ids=(
+            f"{ANALYZER_PREFIX}drug_prior_auth_glp1",
+            f"{ANALYZER_PREFIX}canada_life_invoice",
+        ),
         confidence_threshold=0.7,
         owner_email="drug-prior-auth-owner@example.com",
         sample_dirs=(SAMPLES_ROOT / "drug-prior-authorization", SAMPLES_ROOT / "invoice"),
@@ -125,7 +132,7 @@ SCENARIOS: tuple[ProcessScenario, ...] = (
     ProcessScenario(
         name="Human in the loop verification Process",
         description="Cheque intake requiring human verification before processing, routed to the trained cheque analyzer.",
-        allowed_analyzer_ids=("cheque_verification",),
+        allowed_analyzer_ids=(f"{ANALYZER_PREFIX}cheque_verification",),
         confidence_threshold=0.7,
         owner_email="cheque-verification-owner@example.com",
         sample_dirs=(SAMPLES_ROOT / "cheques",),

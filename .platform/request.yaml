@@ -1,0 +1,16 @@
+# Request for the platform repo (apps/clidp.yaml there). Keep these top-level lines as plain `key: value`;
+# scripts/deploy.sh reads them.
+app: clidp
+class: run
+tenant: mcap
+owner: aniaggarwal@MngEnvMCAP358470.onmicrosoft.com
+location: eastus2
+repo: ani1797/cl-idp
+review_on: 2027-03-01
+foundry:
+  enabled: true
+  region: eastus2
+  models: [gpt-4.1-mini, text-embedding-3-large]
+search:
+  access: false
+security_control_ignore: true

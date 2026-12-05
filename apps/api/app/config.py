@@ -81,7 +81,8 @@ class Settings(BaseSettings):
     blob_container_name: str = Field(default="documents", alias="BLOB_CONTAINER_NAME")
     queue_name: str = Field(default="jobs", alias="QUEUE_NAME")
     azure_storage_account_name: str = Field(default="", alias="AZURE_STORAGE_ACCOUNT_NAME")
-    smtp_host: str = Field(default="127.0.0.1", alias="SMTP_HOST")
+    # Empty (default) disables review-notification email entirely.
+    smtp_host: str = Field(default="", alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, alias="SMTP_PORT")
     # Mail relay auth/TLS mode. Defaults reproduce the historical
     # unauthenticated/plaintext behavior (e.g. local Mailpit catcher, or a
@@ -137,9 +138,16 @@ class Settings(BaseSettings):
         default=None,
         alias="OTEL_EXPORTER_OTLP_ENDPOINT",
     )
+    # Cosmos DB account endpoint. When set, the app authenticates with Entra ID
+    # (DefaultAzureCredential) and does not create databases/containers at runtime
+    # (data-plane RBAC cannot); infra provisions them. Leave blank to use
+    # COSMOS_CONNECTION_STRING (local emulator).
+    cosmos_endpoint: str = Field(default="", alias="COSMOS_ENDPOINT")
     cosmos_tls_insecure: bool = Field(default=False, alias="COSMOS_TLS_INSECURE")
     cu_endpoint: str = Field(default="", alias="CU_ENDPOINT")
-    cu_api_key: str | None = Field(default=None, alias="CU_API_KEY")
+    # Optional prefix that scopes which custom analyzers this app lists/uses on a
+    # Content Understanding account shared with other apps (e.g. "clidp_").
+    cu_analyzer_prefix: str = Field(default="", alias="CU_ANALYZER_PREFIX")
     cu_model_deployment: str = Field(default="", alias="CU_MODEL_DEPLOYMENT")
 
     # Foundry AI Agent Judge: a best-effort pre-judgement that runs after

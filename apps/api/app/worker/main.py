@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import argparse
 import logging
+import signal
 import smtplib
+import threading
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -178,18 +180,47 @@ def close_dependencies(dependencies: WorkerDependencies) -> None:
         dependencies.judge_client.close()
 
 
-def run_worker(*, once: bool = False, config: WorkerConfig | None = None) -> int:
+def _install_stop_handlers(stop: threading.Event) -> None:
+    """Request a graceful stop on SIGTERM/SIGINT.
+
+    The in-flight message is finished (or, if the container is killed first, it
+    becomes visible again after the visibility timeout and is redelivered; the
+    handler is idempotent for already-succeeded jobs), then the loop exits.
+    """
+
+    def _handle(signum: int, _frame: object) -> None:
+        logger.info("Received signal %s; finishing the current message then stopping.", signum)
+        stop.set()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(sig, _handle)
+        except ValueError:  # not in the main thread (e.g. tests)
+            pass
+
+
+def run_worker(
+    *,
+    once: bool = False,
+    config: WorkerConfig | None = None,
+    stop: threading.Event | None = None,
+) -> int:
     init_observability(service_name="enterprise-idp-worker", settings=get_settings())
     dependencies = create_dependencies()
     resolved_config = config or WorkerConfig()
+    stop_event = stop or threading.Event()
+    if stop is None:
+        _install_stop_handlers(stop_event)
     try:
         reconcile_running_jobs(dependencies, config=resolved_config)
-        while True:
+        while not stop_event.is_set():
             processed = process_next_message(dependencies, config=resolved_config)
             if once:
                 return 0
             if not processed:
-                time.sleep(resolved_config.idle_sleep_seconds)
+                stop_event.wait(resolved_config.idle_sleep_seconds)
+        logger.info("Worker stopped cleanly.")
+        return 0
     finally:
         close_dependencies(dependencies)
 
@@ -489,7 +520,11 @@ def finalize_success(
     mapped_result: MappedJobResult,
 ) -> None:
     notification_sent = job.notificationSent
-    if mapped_result.confidence_violations and not notification_sent:
+    if mapped_result.confidence_violations and not notification_sent and not (
+        dependencies.settings.smtp_host
+    ):
+        logger.info("SMTP_HOST is not set; skipping review email for job %s.", job.id)
+    elif mapped_result.confidence_violations and not notification_sent:
         try:
             with tracer.start_as_current_span("notify.email") as span:
                 set_span_attributes(

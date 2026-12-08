@@ -13,13 +13,12 @@ API_ROOT = Path(__file__).resolve().parents[1]
 if str(API_ROOT) not in sys.path:
     sys.path.insert(0, str(API_ROOT))
 
-from seed import resolve_repo_root
+from seed import ANALYZER_PREFIX, SAMPLES_ROOT, resolve_repo_root
 
 from app.config import Settings
 from app.cu.client import ContentUnderstandingError, CuClient
 
 REPO_ROOT = resolve_repo_root()
-SAMPLES_ROOT = REPO_ROOT / "samples"
 POLL_SECONDS = 2
 ANALYZE_TIMEOUT_SECONDS = 10 * 60
 
@@ -86,7 +85,7 @@ def build_specs() -> tuple[AnalyzerSpec, ...]:
         raise RuntimeError("No sample PDFs found under samples/cheques/")
 
     drug_spec = AnalyzerSpec(
-        analyzer_id="drug_prior_auth_glp1",
+        analyzer_id=f"{ANALYZER_PREFIX}drug_prior_auth_glp1",
         description=(
             "Canada Life drug prior authorization form for GLP-1 medications "
             "(Ozempic, Rybelsus, Wegovy, Mounjaro)."
@@ -140,7 +139,7 @@ def build_specs() -> tuple[AnalyzerSpec, ...]:
     )
 
     group_spec = AnalyzerSpec(
-        analyzer_id="group_benefits_application",
+        analyzer_id=f"{ANALYZER_PREFIX}group_benefits_application",
         description="Canada Life Selectpac application for group benefits.",
         sample_paths=group_samples,
         field_schema={
@@ -247,7 +246,7 @@ def build_specs() -> tuple[AnalyzerSpec, ...]:
     )
 
     invoice_spec = AnalyzerSpec(
-        analyzer_id="canada_life_invoice",
+        analyzer_id=f"{ANALYZER_PREFIX}canada_life_invoice",
         description="Canada Life vendor invoice intake for the Drug Prior Authorization process.",
         sample_paths=invoice_samples,
         field_schema={
@@ -286,7 +285,7 @@ def build_specs() -> tuple[AnalyzerSpec, ...]:
     )
 
     cheque_spec = AnalyzerSpec(
-        analyzer_id="cheque_verification",
+        analyzer_id=f"{ANALYZER_PREFIX}cheque_verification",
         description="Cheque verification form for the human-in-the-loop verification process.",
         sample_paths=cheque_samples,
         field_schema={

@@ -1,0 +1,24 @@
+# Build context is the repo root for both images (apps/api/Dockerfile, apps/web/Dockerfile).
+.git
+.github
+.azure
+.devcontainer
+.copilot
+.platform
+docs
+infra
+scripts
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/tests
+apps/web/e2e
+apps/web/playwright-report
+apps/web/test-results
+apps/web/coverage
+*.env
+.env*

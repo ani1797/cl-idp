@@ -9,3 +9,8 @@ apps/web/next-env.d.ts
 
 # generated slide exports
 docs/slides/*/output/
+
+# Azure / deploy
+.azure/
+*.env
+*.pem

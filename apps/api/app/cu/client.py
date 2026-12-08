@@ -8,7 +8,7 @@ from urllib.parse import urlencode, urlparse
 
 import httpx
 from azure.ai.contentunderstanding import ContentUnderstandingClient
-from azure.core.credentials import AccessToken, AzureKeyCredential
+from azure.core.credentials import AccessToken
 from azure.core.exceptions import AzureError, HttpResponseError
 from azure.identity import DefaultAzureCredential
 
@@ -59,19 +59,12 @@ class CuAnalyzerRecord:
 class CuClient:
     def __init__(self, settings: Settings) -> None:
         self._endpoint = settings.cu_endpoint.rstrip("/")
-        self._api_key = settings.cu_api_key or None
         self._configured_model_deployment = settings.cu_model_deployment or None
-        self._credential = (
-            None
-            if self._api_key
-            else DefaultAzureCredential(exclude_interactive_browser_credential=True)
-        )
-        sdk_credential = (
-            AzureKeyCredential(self._api_key) if self._api_key else self._require_credential()
-        )
+        # Entra ID only (no API keys): managed identity on Azure, `az login` locally.
+        self._credential = DefaultAzureCredential(exclude_interactive_browser_credential=True)
         self._sdk_client = ContentUnderstandingClient(
             endpoint=self._require_endpoint(),
-            credential=sdk_credential,
+            credential=self._credential,
             api_version=API_VERSION,
         )
         self._http = httpx.Client(timeout=120)
@@ -79,8 +72,7 @@ class CuClient:
     def close(self) -> None:
         self._sdk_client.close()
         self._http.close()
-        if self._credential is not None:
-            self._credential.close()
+        self._credential.close()
 
     def list_analyzers(self) -> list[CuAnalyzerRecord]:
         try:
@@ -396,10 +388,6 @@ class CuClient:
 
     def _headers(self) -> dict[str, str]:
         headers = {"Accept": "application/json"}
-        if self._api_key:
-            headers["Ocp-Apim-Subscription-Key"] = self._api_key
-            return headers
-
         token = self._get_access_token()
         headers["Authorization"] = "Bearer " + token.token
         return headers
@@ -476,6 +464,4 @@ class CuClient:
         return self._endpoint
 
     def _require_credential(self) -> DefaultAzureCredential:
-        if self._credential is None:
-            raise ContentUnderstandingError("No Content Understanding credential is available.")
         return self._credential

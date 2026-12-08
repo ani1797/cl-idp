@@ -108,8 +108,10 @@ services:
   api:
     profiles: ["app"]
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        INSTALL_AZURE_CLI: "true"
     environment:
       DB_BACKEND: "mongo"
       MONGO_CONNECTION_STRING: "mongodb://mongo:27017/?directConnection=true"
@@ -173,8 +175,10 @@ services:
   worker:
     profiles: ["app"]
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        INSTALL_AZURE_CLI: "true"
     environment:
       DB_BACKEND: "mongo"
       MONGO_CONNECTION_STRING: "mongodb://mongo:27017/?directConnection=true"
@@ -238,8 +242,10 @@ services:
   seed:
     profiles: ["app"]
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: apps/api/Dockerfile
+      args:
+        INSTALL_AZURE_CLI: "true"
     environment:
       CL_IDP_API_BASE_URL: "http://api:8000"
       SERVICE_API_TOKEN: "${SERVICE_API_TOKEN:-}"
@@ -270,10 +276,8 @@ services:
   web:
     profiles: ["app"]
     build:
-      context: ./apps/web
-      dockerfile: Dockerfile
-      additional_contexts:
-        shared: ./packages/shared
+      context: .
+      dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_API_BASE_URL: "http://localhost:8000"
     environment:

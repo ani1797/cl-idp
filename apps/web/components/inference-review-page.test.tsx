@@ -1,7 +1,7 @@
 import { type ComponentProps, type ReactNode, useEffect, useRef } from "react";
 
-import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InferenceReviewPage } from "@/components/inference-review-page";
 import { renderWithSession } from "@/components/test-utils";
@@ -490,5 +490,192 @@ describe("InferenceReviewPage", () => {
       width: 200,
       height: 200,
     });
+  });
+});
+
+describe("InferenceReviewPage box click scroll", () => {
+  const originalScrollTo = HTMLElement.prototype.scrollTo;
+  const originalMatchMedia = window.matchMedia;
+  let scrollSpy: ReturnType<typeof vi.fn>;
+  let windowScrollSpy: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useRealTimers();
+    setSearch("");
+    mockedApi.getProcess.mockResolvedValue(baseProcess);
+    mockedApi.getJobDocument.mockResolvedValue(new Blob(["pdf"], { type: "application/pdf" }));
+    scrollSpy = vi.fn();
+    windowScrollSpy = vi.fn();
+    HTMLElement.prototype.scrollTo = scrollSpy as unknown as typeof HTMLElement.prototype.scrollTo;
+    window.scrollTo = windowScrollSpy as unknown as typeof window.scrollTo;
+  });
+
+  afterEach(() => {
+    HTMLElement.prototype.scrollTo = originalScrollTo;
+    window.matchMedia = originalMatchMedia;
+  });
+
+  const card = (path: string) => document.querySelector<HTMLElement>(`[data-field-path="${path}"]`)!;
+  const box = (path: string) => document.querySelector<SVGElement>(`polygon[data-box-path="${path}"]`);
+  const list = () => document.querySelector<HTMLElement>(".overflow-y-auto")!;
+
+  async function waitForBox(path: string) {
+    await screen.findByText("Page 1 of 2");
+    await waitFor(() => expect(box(path)).not.toBeNull());
+    return box(path)!;
+  }
+
+  const deepJob: Job = {
+    ...baseJob,
+    fields: [
+      {
+        name: "a",
+        path: "/a",
+        type: "object",
+        properties: {
+          b: {
+            name: "b",
+            path: "/a/b",
+            type: "object",
+            properties: {
+              leaf: {
+                name: "leaf",
+                path: "/a/b/leaf",
+                type: "string",
+                value: "x",
+                confidence: 0.9,
+                page: 1,
+                boundingBox: [0.1, 0.1, 0.25, 0.1, 0.25, 0.15, 0.1, 0.15],
+              },
+            },
+          },
+        },
+      },
+      {
+        name: "other",
+        path: "/other",
+        type: "object",
+        properties: {
+          x: { name: "x", path: "/other/x", type: "string", value: "y", confidence: 0.9, page: 1 },
+        },
+      },
+    ],
+  };
+
+  it("scrolls only the field list to centre the card when a box is clicked", async () => {
+    renderPage();
+    fireEvent.click(await waitForBox("/invoiceNumber"));
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(scrollSpy.mock.contexts[0]).toBe(list());
+    expect(list().contains(card("/invoiceNumber"))).toBe(true);
+    expect(scrollSpy.mock.calls[0][0]).toMatchObject({ behavior: "smooth" });
+    expect(card("/invoiceNumber").className).toContain("border-primary");
+    expect(windowScrollSpy).not.toHaveBeenCalled();
+  });
+
+  it("computes the offset that centres the card in the list", async () => {
+    renderPage();
+    const target = await waitForBox("/invoiceNumber");
+    const container = list();
+    container.scrollTop = 100;
+    Object.defineProperty(container, "clientHeight", { configurable: true, value: 400 });
+    container.getBoundingClientRect = () => ({ top: 50, height: 400 }) as DOMRect;
+    card("/invoiceNumber").getBoundingClientRect = () => ({ top: 650, height: 100 }) as DOMRect;
+
+    fireEvent.click(target);
+
+    // 100 + (650 - 50) - (400 - 100) / 2
+    expect(scrollSpy.mock.calls[0][0]).toEqual({ top: 550, behavior: "smooth" });
+  });
+
+  it("uses instant scrolling when reduced motion is preferred", async () => {
+    window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia;
+    renderPage();
+    fireEvent.click(await waitForBox("/invoiceNumber"));
+
+    expect(scrollSpy.mock.calls[0][0]).toMatchObject({ behavior: "auto" });
+  });
+
+  it("opens a collapsed group before scrolling to a card inside it", async () => {
+    mockedApi.getJob.mockResolvedValue(deepJob);
+    renderPage(deepJob);
+    const target = await waitForBox("/a/b/leaf");
+    const ancestors = Array.from(document.querySelectorAll("details")).filter((d) =>
+      d.contains(card("/a/b/leaf")),
+    );
+    const unrelated = Array.from(document.querySelectorAll("details")).filter((d) => !ancestors.includes(d));
+    expect(ancestors).toHaveLength(2);
+    [...ancestors, ...unrelated].forEach((d) => {
+      d.open = false;
+    });
+
+    const openAtScroll: boolean[] = [];
+    scrollSpy.mockImplementation(() => {
+      openAtScroll.push(...ancestors.map((d) => d.open));
+    });
+    fireEvent.click(target);
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(openAtScroll).toEqual([true, true]);
+    expect(unrelated.length).toBeGreaterThan(0);
+    unrelated.forEach((d) => expect(d.open).toBe(false));
+  });
+
+  it("scrolls to a card on another page after the page switches", async () => {
+    renderPage();
+    await screen.findByText("Page 1 of 2");
+    fireEvent.click(screen.getAllByText("/items/0/description")[0]);
+    expect(await screen.findByText("Page 2 of 2")).toBeInTheDocument();
+    expect(scrollSpy).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(box("/items/0/description")).not.toBeNull());
+    fireEvent.click(box("/items/0/description")!);
+
+    expect(scrollSpy).toHaveBeenCalledTimes(1);
+    expect(within(list()).getAllByText("/items/0/description").length).toBeGreaterThan(0);
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument();
+  });
+
+  it("does not scroll when a field card is clicked, but still switches page and highlights", async () => {
+    renderPage();
+    await screen.findByText("Page 1 of 2");
+
+    fireEvent.click(card("/items/0/description"));
+
+    expect(await screen.findByText("Page 2 of 2")).toBeInTheDocument();
+    expect(card("/items/0/description").className).toContain("border-primary");
+    await waitFor(() => expect(box("/items/0/description")).not.toBeNull());
+    expect(box("/items/0/description")!.getAttribute("class")).toContain("opacity-100");
+    expect(scrollSpy).not.toHaveBeenCalled();
+    expect(windowScrollSpy).not.toHaveBeenCalled();
+  });
+
+  it("scrolls again when the same box is clicked twice", async () => {
+    renderPage();
+    const target = await waitForBox("/invoiceNumber");
+
+    fireEvent.click(target);
+    fireEvent.click(target);
+
+    expect(scrollSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not scroll when editing a value", async () => {
+    renderPage();
+    await screen.findByText("Page 1 of 2");
+
+    fireEvent.change(screen.getByLabelText("/vendor/name"), { target: { value: "Fabrikam" } });
+
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+
+  it("does nothing for a field without a box", async () => {
+    renderPage();
+    await waitForBox("/invoiceNumber");
+
+    expect(box("/vendor/name")).toBeNull();
+    expect(scrollSpy).not.toHaveBeenCalled();
   });
 });

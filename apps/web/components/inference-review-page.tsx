@@ -262,6 +262,7 @@ function BoundingBoxOverlay({
                   active ? "opacity-100" : "opacity-70 hover:opacity-95",
                 )}
                 strokeWidth={active ? 3 : 2}
+                data-box-path={field.path}
                 onClick={() => onSelectPath(field.path)}
               />
               <rect
@@ -446,6 +447,8 @@ function ImageDocumentViewer({
   );
 }
 
+type ScrollRequest = { path: string; id: number };
+
 function FieldTree({
   field,
   level,
@@ -485,6 +488,7 @@ function FieldTree({
       <div
         role="button"
         tabIndex={0}
+        data-field-path={field.path}
         onClick={() => onSelectField(field)}
         onKeyDown={(event) => {
           if (event.key === "Enter" || event.key === " ") {
@@ -627,6 +631,7 @@ function ReviewPanel({
   approvals,
   confidenceViolations,
   focusedPath,
+  scrollRequest,
   savePending,
   saveDisabled,
   onSelectField,
@@ -643,6 +648,7 @@ function ReviewPanel({
   approvals: Set<string>;
   confidenceViolations: Set<string>;
   focusedPath: string | null;
+  scrollRequest: ScrollRequest | null;
   savePending: boolean;
   saveDisabled: boolean;
   onSelectField: (field: LeafField) => void;
@@ -654,6 +660,37 @@ function ReviewPanel({
   canReview: boolean;
 }) {
   const flaggedCount = job.confidenceViolations?.length ?? 0;
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // Box click only: open collapsed ancestor groups, then centre the card inside the list.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!scrollRequest || !list) {
+      return;
+    }
+
+    const card = Array.from(list.querySelectorAll<HTMLElement>("[data-field-path]")).find(
+      (element) => element.dataset.fieldPath === scrollRequest.path,
+    );
+    if (!card) {
+      return;
+    }
+
+    for (let node = card.parentElement; node && node !== list; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement) {
+        node.open = true;
+      }
+    }
+
+    const listRect = list.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const top = list.scrollTop + (cardRect.top - listRect.top) - (list.clientHeight - cardRect.height) / 2;
+    const reduceMotion =
+      typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Scroll the list itself (never the page); a later request replaces an in-flight smooth scroll.
+    list.scrollTo?.({ top: Math.max(0, top), behavior: reduceMotion ? "auto" : "smooth" });
+  }, [scrollRequest]);
 
   return (
     <section className="flex max-h-[calc(100vh-12rem)] flex-col rounded-lg border bg-card">
@@ -697,7 +734,7 @@ function ReviewPanel({
           </div>
         ) : null}
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-gutter">
+      <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-gutter">
         {job.fields?.map((field) => (
           <FieldTree
             key={field.path}
@@ -921,6 +958,7 @@ export function InferenceReviewPage({
 
   const [currentPage, setCurrentPage] = useState(1);
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
+  const [scrollRequest, setScrollRequest] = useState<ScrollRequest | null>(null);
   const [jobPollingStartedAt, setJobPollingStartedAt] = useState<string | null>(null);
   const [manualRefreshExpired, setManualRefreshExpired] = useState(false);
   const [edits, setEdits] = useState<Map<string, string>>(new Map());
@@ -1089,6 +1127,7 @@ export function InferenceReviewPage({
   function onSelectPath(path: string) {
     const field = fieldsByPath.get(path);
     setFocusedPath(path);
+    setScrollRequest((previous) => ({ path, id: (previous?.id ?? 0) + 1 }));
 
     if (field?.page) {
       setCurrentPage(field.page);
@@ -1243,6 +1282,7 @@ export function InferenceReviewPage({
         approvals={approvals}
         confidenceViolations={confidenceViolations}
         focusedPath={focusedPath}
+        scrollRequest={scrollRequest}
         savePending={reviewMutation.isPending}
         saveDisabled={!hasTouchedFields}
         onSelectField={onSelectField}
